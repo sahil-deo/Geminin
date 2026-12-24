@@ -11,9 +11,12 @@ from gemini_live_cu.controller import (
     SCROLL_AMOUNTS,
     SCROLL_DIRECTIONS,
     ActionBlockedError,
+    AmbiguousTextError,
     DesktopController,
+    TextNotFoundError,
 )
-from gemini_live_cu.safety import ConfirmationGate
+from gemini_live_cu.focus import FocusError
+from gemini_live_cu.safety import ConfirmationGate, PendingAction
 
 logger = logging.getLogger("gemini_live_cu.tools")
 
@@ -63,14 +66,23 @@ def build_function_declarations(thinking_level: str = "minimal") -> list[types.F
         types.FunctionDeclaration(
             name="click",
             description=(
-                "Click the mouse at normalized (x, y) coordinates on screen. Omit both x and y to "
-                "click at the current cursor position, e.g. when the user says the cursor is "
-                "already on the target."
+                "Click something on screen. If the target shows any text (a chat name, button, "
+                "link, tab or menu item), ALWAYS pass that text: it is located exactly, which is "
+                "far more accurate than estimating x and y. Use x and y alone only for targets "
+                "without text, such as icons. Omit text, x and y to click at the current cursor "
+                "position."
             ),
             behavior=behavior,
             parameters={
                 "type": "OBJECT",
                 "properties": {
+                    "text": {
+                        "type": "STRING",
+                        "description": (
+                            "Text visible on the target, copied exactly as shown on screen, e.g. "
+                            "'Aneeket Deo'. Keep it short and distinctive."
+                        ),
+                    },
                     **coord_props,
                     "button": {
                         "type": "STRING",
@@ -256,14 +268,29 @@ class ToolDispatcher:
         self._controller = controller
         self._gate = confirmation_gate
 
+    @property
+    def pending(self) -> PendingAction | None:
+        return self._gate.current_pending()
+
     def execute(self, name: str, args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
-        """Execute a tool call. Returns (response_dict, did_modify_screen)."""
+        """Execute a tool call from Gemini. Returns (response_dict, did_modify_screen)."""
+        return self._execute(name, args, clicked=False)
+
+    def decide(self, action_id: str, approve: bool) -> tuple[dict[str, Any], bool]:
+        """Apply the user's click on Approve or Cancel. Returns the same as execute()."""
+        name = "confirm_pending_action" if approve else "cancel_pending_action"
+        return self._execute(name, {"action_id": action_id}, clicked=True)
+
+    def _execute(
+        self, name: str, args: dict[str, Any], clicked: bool
+    ) -> tuple[dict[str, Any], bool]:
         try:
             if name == "confirm_pending_action":
                 action_id = str(args.get("action_id", "")).strip()
-                pending, error = self._gate.pop_for_confirmation(action_id)
+                pending, error = self._gate.pop_for_confirmation(action_id, clicked)
                 if pending is None:
                     return {"status": "error", "message": error}, False
+                self._restore_focus(pending, clicked)
                 result = self._run_desktop_action(pending.tool_name, pending.args)
                 result["confirmed_action_id"] = action_id
                 return result, True
@@ -302,10 +329,17 @@ class ToolDispatcher:
 
             needs_confirm, reason = self._gate.evaluate(name, args)
             if needs_confirm:
-                if name in {"click", "scroll"} and args.get("x") is None and args.get("y") is None:
+                if (
+                    name in {"click", "scroll"}
+                    and not args.get("text")
+                    and args.get("x") is None
+                    and args.get("y") is None
+                ):
                     # Pin the target now, in case the cursor moves before the user confirms.
                     args = {**args, **self._controller.cursor()}
-                pending = self._gate.stage_action(name, args, reason)
+                pending = self._gate.stage_action(
+                    name, args, reason, focus=self._controller.capture_focus()
+                )
                 logger.warning(
                     "Confirmation required | id=%s | tool=%s | desc=%s | reason=%s",
                     pending.action_id,
@@ -328,6 +362,9 @@ class ToolDispatcher:
             result = self._run_desktop_action(name, args)
             return result, True
 
+        except (TextNotFoundError, AmbiguousTextError) as exc:
+            logger.info("Tool '%s' did not click: %s", name, exc)
+            return {"status": "error", "message": str(exc)}, False
         except ActionBlockedError as exc:
             logger.warning("Tool '%s' blocked: %s", name, exc)
             return {"status": "blocked", "message": str(exc)}, False
@@ -339,6 +376,16 @@ class ToolDispatcher:
                 "message": str(exc),
             }, False
 
+    def _restore_focus(self, pending: PendingAction, clicked: bool) -> None:
+        try:
+            self._controller.restore_focus(pending.focus)
+        except FocusError:
+            # Keystrokes go to whatever is in front, so the right window is essential. After a
+            # spoken yes with no known window, nothing suggests that the focus has moved.
+            uses_keyboard = pending.tool_name in {"press_hotkey", "type_text"}
+            if uses_keyboard and (clicked or pending.focus is not None):
+                raise
+
     def _run_desktop_action(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         if name == "move_mouse":
             return self._controller.move_mouse(x=float(args["x"]), y=float(args["y"]))
@@ -348,6 +395,7 @@ class ToolDispatcher:
                 y=_optional_float(args.get("y")),
                 button=str(args.get("button", "left")),
                 clicks=int(args.get("clicks", 1)),
+                text=str(args.get("text") or "").strip() or None,
             )
         if name == "drag":
             return self._controller.drag(

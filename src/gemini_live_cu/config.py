@@ -65,12 +65,6 @@ def _parse_bool(value: str | None, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _parse_optional_int(value: str | None) -> int | None:
-    if value is None or value.strip() == "":
-        return None
-    return int(value.strip())
-
-
 @dataclass(frozen=True)
 class AppConfig:
     api_key: str
@@ -86,11 +80,7 @@ class AppConfig:
     draw_cursor_overlay: bool = True
     draw_grid_overlay: bool = True
 
-    audio_input_sample_rate: int = 16000
-    audio_output_sample_rate: int = 24000
-    audio_input_device: int | None = None
-    audio_output_device: int | None = None
-    mute_mic_while_speaking: bool = True
+    web_port: int = 8765
 
     kill_switch_hotkey_raw: str = "cmd+shift+esc"
     kill_switch_hotkey: str = "<cmd>+<shift>+<esc>"
@@ -145,11 +135,7 @@ class AppConfig:
             jpeg_quality=max(30, min(95, int(os.getenv("JPEG_QUALITY", "75")))),
             draw_cursor_overlay=_parse_bool(os.getenv("DRAW_CURSOR_OVERLAY"), True),
             draw_grid_overlay=_parse_bool(os.getenv("DRAW_GRID_OVERLAY"), True),
-            audio_input_sample_rate=int(os.getenv("AUDIO_INPUT_SAMPLE_RATE", "16000")),
-            audio_output_sample_rate=int(os.getenv("AUDIO_OUTPUT_SAMPLE_RATE", "24000")),
-            audio_input_device=_parse_optional_int(os.getenv("AUDIO_INPUT_DEVICE")),
-            audio_output_device=_parse_optional_int(os.getenv("AUDIO_OUTPUT_DEVICE")),
-            mute_mic_while_speaking=_parse_bool(os.getenv("MUTE_MIC_WHILE_SPEAKING"), True),
+            web_port=int(os.getenv("WEB_PORT", "8765")),
             kill_switch_hotkey_raw=kill_switch_hotkey_raw,
             kill_switch_hotkey=kill_switch_hotkey,
             kill_switch_mode=kill_switch_mode,

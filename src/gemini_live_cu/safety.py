@@ -74,6 +74,7 @@ class PendingAction:
     args: dict[str, Any]
     description: str
     reason: str
+    focus: Any = None  # Window that was in front when the action was staged
     created_at: float = field(default_factory=time.monotonic)
 
 
@@ -103,7 +104,10 @@ class ConfirmationGate:
         if tool_name == "move_mouse":
             return False, ""
 
+        # The text on a clicked button says what it does even if the description does not.
         description = str(args.get("action_description", "")).strip()
+        if tool_name == "click" and args.get("text"):
+            description = f"{description} {args['text']}"
 
         if self.mode == "all":
             return True, "Confirmation mode is set to 'all'."
@@ -138,6 +142,7 @@ class ConfirmationGate:
         tool_name: str,
         args: dict[str, Any],
         reason: str,
+        focus: Any = None,
     ) -> PendingAction:
         """Store an action awaiting spoken confirmation and return its record."""
         self._purge_expired()
@@ -149,19 +154,25 @@ class ConfirmationGate:
             args=dict(args),
             description=description,
             reason=reason,
+            focus=focus,
         )
         self._pending[action_id] = pending
         return pending
 
-    def pop_for_confirmation(self, action_id: str) -> tuple[PendingAction | None, str]:
-        """Validate and pop a pending action once the user has confirmed it."""
+    def pop_for_confirmation(
+        self, action_id: str, clicked: bool = False
+    ) -> tuple[PendingAction | None, str]:
+        """Validate and pop a pending action once the user has confirmed it.
+
+        A click on the control page is certainly the user, so it skips the minimum delay.
+        """
         self._purge_expired()
         pending = self._pending.get(action_id)
         if pending is None:
             return None, f"No pending action found with id '{action_id}' (it may have expired or been cancelled)."
 
         elapsed = time.monotonic() - pending.created_at
-        if elapsed < self.min_delay_sec:
+        if not clicked and elapsed < self.min_delay_sec:
             remaining = round(self.min_delay_sec - elapsed, 2)
             return (
                 None,

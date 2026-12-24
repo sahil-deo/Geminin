@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gemini Live control</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2312211c'/%3E%3Ccircle cx='8' cy='8' r='4' fill='%232fd07f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-status="offline">
+<header class="lamp">
+  <div class="lamp-top">
+    <h1 id="status" role="status">Offline</h1>
+    <button id="toggle" type="button" disabled>Start</button>
+  </div>
+  <div id="meter" class="meter" aria-hidden="true"></div>
+  <p id="hint">Connecting to the app…</p>
+</header>
+
+<button id="unlock" class="notice" type="button" hidden>Click here to turn on the microphone and sound</button>
+<p id="error" class="notice" role="alert" hidden></p>
+
+<section id="approval" class="approval" role="alertdialog" aria-labelledby="approval-title" aria-describedby="approval-text" hidden>
+  <h2 id="approval-title">Gemini wants to</h2>
+  <p id="approval-text"></p>
+  <p id="approval-reason"></p>
+  <div class="approval-buttons">
+    <button id="approve" type="button">Approve</button>
+    <button id="cancel" type="button">Cancel</button>
+  </div>
+</section>
+
+<main id="log" class="log" role="log" aria-label="Conversation and actions" tabindex="0">
+  <p id="empty" class="empty">What you say, what Gemini says and everything it does will be listed here.</p>
+</main>
+</body>
+</html>

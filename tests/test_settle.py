@@ -49,7 +49,9 @@ class ReceiveLoopTests(unittest.IsolatedAsyncioTestCase):
             "gemini_live_cu.app.asyncio.sleep",
             AsyncMock(side_effect=lambda sec: events.append(sec)),
         ), patch("gemini_live_cu.app._FOLLOW_UP_FRAME_SEC", 0.01):
-            await _receive_loop(session, MagicMock(), screen, dispatcher, refresh, stop)
+            await _receive_loop(
+                session, MagicMock(), screen, dispatcher, asyncio.Lock(), refresh, stop
+            )
         return events, refresh
 
     async def test_waits_longest_delay_then_frame_then_response(self):
@@ -61,7 +63,7 @@ class ReceiveLoopTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(refresh.wait(), timeout=1)
 
     async def test_no_wait_or_frame_when_nothing_changed(self):
-        events, _ = await self.run_calls([({"status": "confirmation_required"}, False)])
+        events, _ = await self.run_calls([({"status": "confirmation_required", "action_id": "a1"}, False)])
         self.assertEqual(events, ["response"])
 
 

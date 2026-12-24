@@ -51,6 +51,7 @@ Audit of `gemini-live-cu` based on the current codebase and runtime logs (`logs/
 ## Medium Priority
 
 ### 6. Barge-in is disabled by default due to `mute_mic_while_speaking=True`
+- **Status (2026-12-25):** Fixed: audio moved to a local control page, whose browser provides echo cancellation. The microphone is never muted; `audio.py` and its settings are gone. Not yet tried in a live session.
 - **Files:** `src/gemini_live_cu/config.py`, `src/gemini_live_cu/audio.py`, `README.md`
 - **Root Cause:** `README.md` advertises *"instant barge-in"*, but `config.py` defaults `mute_mic_while_speaking` to `True`, which feeds silence (`b"\x00"`) into the input stream whenever Gemini is speaking plus a `0.35s` echo tail.
 - **Impact:** The user cannot interrupt Gemini mid-sentence to correct a wrong action.
@@ -92,3 +93,13 @@ Audit of `gemini-live-cu` based on the current codebase and runtime logs (`logs/
 - **Files:** `src/gemini_live_cu/screen.py`
 - **Issue:** `capture_jpeg()` opens and closes a new `mss.mss()` context and re-queries `sct.monitors` on every single frame.
 - **Suggested Fix:** Reuse an `mss` instance per capture thread (or only refresh monitor bounds periodically) to reduce per-frame overhead.
+
+---
+
+## Reported in live use
+
+### 12. Gemini narrates every action
+- **Status (2026-12-25):** Instructions rewritten: it works silently and speaks only to answer, ask for confirmation, clarify, or report that something could not be done. This relies on the model following them. Not yet confirmed live.
+
+### 13. Clicks land on the wrong item (e.g. the wrong WhatsApp chat)
+- **Status (2026-12-25):** `click` accepts `text`, located with on-device text recognition (`ocr.py`) instead of estimated coordinates. Icons without text still rely on estimates. Not yet confirmed live.

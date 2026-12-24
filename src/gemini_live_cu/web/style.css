@@ -1,0 +1,112 @@
+/* A signal panel: one lamp whose colour is the state, above a time-stamped log sheet. */
+:root {
+  --ink: #12211c;
+  --muted: #55665f;
+  --sheet: #e6ebe7;
+  --rule: #c3cdc7;
+  --lamp: #24332d;
+  --on-lamp: #e6ebe7;
+  --display: "Avenir Next Condensed", "Helvetica Neue", sans-serif;
+  --text: "Avenir Next", "Helvetica Neue", sans-serif;
+  --mono: Menlo, monospace;
+}
+[data-status="connecting"] { --lamp: #b7c6be; --on-lamp: #12211c; }
+[data-status="listening"] { --lamp: #2fd07f; --on-lamp: #0b2417; }
+[data-status="speaking"] { --lamp: #2746d8; --on-lamp: #fff; }
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 500 15px/1.45 var(--text);
+}
+h1, h2, p { margin: 0; }
+
+button {
+  min-height: 44px;
+  padding: 0 20px;
+  border: 2px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: 600 16px var(--text);
+  cursor: pointer;
+}
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+
+.lamp {
+  flex: none;
+  padding: 20px 20px 16px;
+  background: var(--lamp);
+  color: var(--on-lamp);
+}
+.lamp-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.lamp h1 {
+  font: 700 clamp(44px, 15vw, 76px)/.95 var(--display);
+  letter-spacing: -.02em;
+}
+#toggle:hover:enabled { background: var(--on-lamp); color: var(--lamp); }
+.meter { display: flex; align-items: center; gap: 3px; height: 40px; margin: 12px 0; }
+.meter i {
+  flex: 1;
+  height: 100%;
+  background: currentColor;
+  transform: scaleY(.05);
+  transition: transform 90ms linear;
+}
+
+.notice {
+  flex: none;
+  padding: 12px 20px;
+  border: 0;
+  border-radius: 0;
+  background: #a3211b;
+  color: #fff;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+button.notice { background: var(--ink); }
+
+.approval {
+  flex: none;
+  max-height: 55dvh;
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  background: #ffc71f;
+  animation: drop .2s ease-out;
+}
+.approval h2 { font: 600 15px var(--text); }
+#approval-text { font: 700 26px/1.15 var(--display); margin: 2px 0 6px; overflow-wrap: anywhere; }
+.approval-buttons { display: flex; gap: 10px; margin-top: 14px; }
+#approve { flex: 1; background: var(--ink); border-color: var(--ink); color: #fff; }
+@keyframes drop { from { transform: translateY(-12px); opacity: 0; } }
+
+.log { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 24px; }
+.empty { padding-top: 16px; color: var(--muted); max-width: 40ch; }
+.row {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.row time { font: 11px/22px var(--mono); color: var(--muted); }
+.row p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.row.user p { font-weight: 700; }
+.row.action { font-size: 14px; }
+.row .state { font: 11px/20px var(--mono); color: var(--muted); }
+.row[data-state="failed"] .state { color: #a3211b; }
+.row[data-state="waiting"] .state { color: #755600; }
+.row.session { border-bottom: 2px solid var(--ink); padding-top: 20px; font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { animation: none !important; transition: none !important; }
+}

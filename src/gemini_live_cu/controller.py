@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from math import hypot
 from typing import Any
 
 from pynput.keyboard import Controller as KeyboardController
@@ -10,10 +11,11 @@ from pynput.keyboard import Key
 from pynput.mouse import Button
 from pynput.mouse import Controller as MouseController
 
-from gemini_live_cu import apps
+from gemini_live_cu import apps, focus
 from gemini_live_cu.keys import expand_keys
 from gemini_live_cu.killswitch import KillSwitch
-from gemini_live_cu.screen import ScreenCapturer
+from gemini_live_cu.screen import ScreenCapturer, TextMatch
+from gemini_live_cu.server import PAGE_TITLE
 
 _KEY_MAP: dict[str, Key] = {
     "cmd": Key.cmd,
@@ -77,6 +79,18 @@ _SCROLL_INTERVAL_SEC = 0.012
 _ENTER_DELAY_SEC = 0.5
 _LAUNCH_SETTLE_SEC = 0.8
 
+# Several matches for a text: (x, y) must be this close to one, and clearly closer than to others.
+_TEXT_NEAR = 60.0
+_TEXT_MARGIN = 2.0
+
+
+class TextNotFoundError(ValueError):
+    """The requested text is not visible on screen."""
+
+
+class AmbiguousTextError(ValueError):
+    """The requested text is visible in several places."""
+
 
 class ActionBlockedError(RuntimeError):
     """Raised when the kill switch or pause state blocks an action."""
@@ -112,6 +126,13 @@ class DesktopController:
             return key_name
         raise ValueError(f"Unsupported key: '{key_name}'")
 
+    def capture_focus(self) -> focus.FocusTarget | None:
+        return focus.capture()
+
+    def restore_focus(self, target: focus.FocusTarget | None) -> None:
+        self._guard()
+        focus.restore(target, forbidden_title=PAGE_TITLE)
+
     def cursor(self) -> dict[str, float]:
         """Return the current cursor position in normalized coordinates."""
         x, y = self._screen.get_cursor_normalized()
@@ -137,8 +158,15 @@ class DesktopController:
         y: float | None = None,
         button: str = "left",
         clicks: int = 1,
+        text: str | None = None,
     ) -> dict[str, Any]:
+        """Click visible text if given, else (x, y), else the current cursor position."""
         self._guard()
+        found: dict[str, Any] = {}
+        if text:
+            match = self._locate_text(text, x, y)
+            x, y = match.x, match.y
+            found = {"clicked_text": match.text}
         btn = _BUTTON_MAP.get(button.strip().lower(), Button.left)
         self._move_to(x, y)
         time.sleep(0.05)
@@ -149,8 +177,30 @@ class DesktopController:
             "action": "click",
             "button": button,
             "clicks": clicks,
+            **found,
             **self.cursor(),
         }
+
+    def _locate_text(self, text: str, x: float | None, y: float | None) -> TextMatch:
+        """Return the one place to click text, using (x, y) to choose between several."""
+        matches = self._screen.find_text(text)
+        if not matches:
+            raise TextNotFoundError(
+                f"Nothing was clicked: '{text}' is not visible on screen. Check the exact wording, "
+                "scroll to it or search for it. Use x and y alone only if the target has no text."
+            )
+        if len(matches) == 1:
+            return matches[0]
+        if x is not None and y is not None:
+            ranked = sorted((hypot(m.x - x, m.y - y), i) for i, m in enumerate(matches))
+            (nearest, index), (runner_up, _) = ranked[:2]
+            if nearest <= _TEXT_NEAR and runner_up >= nearest * _TEXT_MARGIN:
+                return matches[index]
+        places = "; ".join(f"'{m.text}' at x={m.x:.0f}, y={m.y:.0f}" for m in matches[:8])
+        raise AmbiguousTextError(
+            f"Nothing was clicked: '{text}' is visible in several places: {places}. "
+            "Call click again with the same text and the x and y of the right one."
+        )
 
     def drag(
         self,

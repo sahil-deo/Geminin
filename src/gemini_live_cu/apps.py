@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 _COMMAND_TIMEOUT_SEC = 10.0
 
 
-def _run(*argv: str) -> str:
+def run(*argv: str) -> str:
+    """Run a command and return its output. Raises RuntimeError if it fails."""
     result = subprocess.run(argv, capture_output=True, text=True, timeout=_COMMAND_TIMEOUT_SEC)
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or f"{argv[0]} exited with {result.returncode}")
@@ -28,7 +29,7 @@ def open_app(app_name: str) -> None:
     name = app_name.strip()
     if not name or "/" in name:
         raise ValueError("app_name must be an app name such as 'Safari', not a path.")
-    _run("open", "-a", name)
+    run("open", "-a", name)
 
 
 def normalize_url(url: str) -> str:
@@ -45,12 +46,12 @@ def normalize_url(url: str) -> str:
 def open_url(url: str) -> str:
     """Open a web address in the default browser and return the URL used."""
     normalized = normalize_url(url)
-    _run("open", normalized)
+    run("open", normalized)
     return normalized
 
 
 def list_open_apps() -> list[str]:
     """Return the names of running apps that appear in the Dock, frontmost first."""
-    names = re.findall(r'-"([^"]*)"', _run("lsappinfo", "visibleProcessList"))
+    names = re.findall(r'-"([^"]*)"', run("lsappinfo", "visibleProcessList"))
     # lsappinfo prints spaces as underscores; some names carry a left-to-right mark.
     return [name.replace("_", " ").strip("\u200e ") for name in names]

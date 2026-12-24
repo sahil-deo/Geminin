@@ -2,7 +2,7 @@
 
 import asyncio
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from pynput.keyboard import Key, KeyCode, Listener
 
@@ -151,28 +151,29 @@ class ToggleLoopTests(unittest.IsolatedAsyncioTestCase):
                 return MagicMock()
 
             async def __aexit__(self, *_):
-                events.append(("closing", controller.enabled, audio.stop.called))
+                events.append(("closing", controller.enabled, server.set_status.call_args.args))
 
         async def forever(*_):
             await asyncio.Event().wait()
 
-        client, audio, controller = MagicMock(), MagicMock(), MagicMock(enabled=False)
+        client, controller = MagicMock(), MagicMock(enabled=False)
+        server = MagicMock(start_mic=AsyncMock(), watch_page=forever)
         client.aio.live.connect.return_value = Connection()
         with patch.multiple(
             "gemini_live_cu.app",
-            _audio_send_loop=forever, _screen_send_loop=forever, _receive_loop=forever,
+            _audio_send_loop=forever, _screen_send_loop=forever, _receive_loop=forever, _decision_loop=forever,
         ):
             task = asyncio.create_task(
                 _run_session(
-                    client, MagicMock(), None, MagicMock(), audio, controller, MagicMock(), self.stop
+                    client, MagicMock(), None, MagicMock(), server, controller, MagicMock(), self.stop
                 )
             )
             await self.step()
             self.assertTrue(controller.enabled)
-            audio.start.assert_called_once()
+            server.start_mic.assert_awaited_once()
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        self.assertEqual(events, [("closing", False, True)])
+        self.assertEqual(events, [("closing", False, ("idle",))])
 
 
 if __name__ == "__main__":

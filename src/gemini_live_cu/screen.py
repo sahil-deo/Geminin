@@ -6,8 +6,12 @@ import io
 from dataclasses import dataclass
 
 import mss
+import Quartz
 from PIL import Image, ImageDraw
 from pynput.mouse import Controller as MouseController
+
+from gemini_live_cu import ocr
+from gemini_live_cu.server import PAGE_TITLE
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,28 @@ class ScreenBounds:
         nx = ((float(x) - self.left) / max(1, self.width)) * 1000.0
         ny = ((float(y) - self.top) / max(1, self.height)) * 1000.0
         return round(nx, 1), round(ny, 1)
+
+
+@dataclass(frozen=True)
+class TextMatch:
+    """On-screen text and the normalized (0..1000) position to click it at."""
+
+    text: str
+    x: float
+    y: float
+
+
+def _is_control_page_at(x: float, y: float, windows: list[dict]) -> bool:
+    """Whether the topmost window at a logical screen point is our control page."""
+    for window in windows:  # Front to back
+        bounds = window["kCGWindowBounds"]
+        if (
+            window.get("kCGWindowLayer") == 0
+            and bounds["X"] <= x < bounds["X"] + bounds["Width"]
+            and bounds["Y"] <= y < bounds["Y"] + bounds["Height"]
+        ):
+            return PAGE_TITLE in (window.get("kCGWindowName") or "")
+    return False
 
 
 class ScreenCapturer:
@@ -72,8 +98,22 @@ class ScreenCapturer:
         cx, cy = self._mouse.position
         return self.bounds.logical_to_normalized(cx, cy)
 
-    def capture_jpeg(self) -> bytes:
-        """Capture the configured monitor and return JPEG bytes."""
+    def find_text(self, query: str) -> list[TextMatch]:
+        """Find visible text. Skips the control page, whose log repeats what Gemini looks for."""
+        found = ocr.find(query, ocr.read_lines(self._grab()))
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+            Quartz.kCGNullWindowID,
+        )
+        matches = []
+        for match in found:
+            x, y = match.x * 1000, match.y * 1000
+            if not _is_control_page_at(*self.bounds.normalized_to_logical(x, y), windows or []):
+                matches.append(TextMatch(match.text, round(x, 1), round(y, 1)))
+        return matches
+
+    def _grab(self) -> Image.Image:
+        """Capture the configured monitor at full resolution, without overlays."""
         with mss.mss() as sct:
             mon = sct.monitors[self.monitor_index]
             self.bounds = ScreenBounds(
@@ -84,7 +124,11 @@ class ScreenCapturer:
             )
             shot = sct.grab(mon)
 
-        img = Image.frombytes("RGB", shot.size, shot.rgb)
+        return Image.frombytes("RGB", shot.size, shot.rgb)
+
+    def capture_jpeg(self) -> bytes:
+        """Capture the configured monitor and return JPEG bytes."""
+        img = self._grab()
 
         if img.width > self.max_width:
             scale = self.max_width / img.width

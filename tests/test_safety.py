@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from gemini_live_cu.controller import DesktopController
+from gemini_live_cu.focus import FocusError
 from gemini_live_cu.keys import expand_keys
 from gemini_live_cu.safety import ConfirmationGate
 from gemini_live_cu.tools import ToolDispatcher
@@ -69,7 +70,8 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(result["status"], "skipped_pending_confirmation")
         self.assertEqual(result["action_id"], action_id)
         self.assertFalse(modified)
-        self.assertEqual(self.controller.mock_calls, [])
+        self.controller.press_hotkey.assert_not_called()
+        self.controller.type_text.assert_not_called()
 
         self.dispatcher.execute("confirm_pending_action", {"action_id": action_id})
         self.controller.press_hotkey.assert_called_once()
@@ -85,6 +87,43 @@ class DispatcherTests(unittest.TestCase):
         self.stage_quit()
         self.gate.expiry_sec = -1
         self.assertEqual(self.type_zen()[0]["status"], "ok")
+
+
+class ApprovalTests(DispatcherTests):
+    """Clicks on the control page, and which window approved actions go to."""
+
+    def test_click_skips_minimum_delay_but_voice_does_not(self):
+        self.gate.min_delay_sec = 60
+        action_id = self.stage_quit()
+        result, _ = self.dispatcher.execute("confirm_pending_action", {"action_id": action_id})
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(self.dispatcher.decide(action_id, True)[0]["status"], "ok")
+        self.controller.press_hotkey.assert_called_once()
+
+    def test_click_cancel(self):
+        self.assertEqual(self.dispatcher.decide(self.stage_quit(), False)[0]["status"], "cancelled")
+        self.controller.press_hotkey.assert_not_called()
+
+    def test_original_window_restored_first(self):
+        self.dispatcher.decide(self.stage_quit(), True)
+        names = [c[0] for c in self.controller.mock_calls]
+        self.assertEqual(names, ["capture_focus", "restore_focus", "press_hotkey"])
+        self.controller.restore_focus.assert_called_once_with(
+            self.controller.capture_focus.return_value
+        )
+
+    def test_keystroke_refused_if_window_cannot_be_restored(self):
+        self.controller.restore_focus.side_effect = FocusError("gone")
+        result, modified = self.dispatcher.decide(self.stage_quit(), True)
+        self.assertEqual((result["status"], modified), ("error", False))
+        self.controller.press_hotkey.assert_not_called()
+
+    def test_spoken_yes_allowed_when_window_was_never_known(self):
+        self.controller.capture_focus.return_value = None
+        self.controller.restore_focus.side_effect = FocusError("unknown")
+        action_id = self.stage_quit()
+        result, _ = self.dispatcher.execute("confirm_pending_action", {"action_id": action_id})
+        self.assertEqual(result["status"], "ok")
 
 
 class KeyTests(unittest.TestCase):
